@@ -1,11 +1,35 @@
 import React, { useState, useEffect } from 'react';
-import { Employee, TodoItem } from '../../types/portfolio';
+import axios from 'axios';
+import { apiClient, API_BASE_URL } from '../../api/axiosClient';
+import { ApiResponse, Employee } from '../../types/portfolio';
 import { SectionHeader } from '../common/SectionHeader';
 import { EmployeeCard } from '../ui/EmployeeCard';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
 
-const API_URL = 'https://jsonplaceholder.typicode.com/users';
+interface UserFormState {
+  firstName: string;
+  lastName: string;
+  age: string;
+  position: string;
+  role: string;
+  email: string;
+  phone: string;
+  location: string;
+  bio: string;
+}
+
+const emptyForm: UserFormState = {
+  firstName: '',
+  lastName: '',
+  age: '',
+  position: '',
+  role: '',
+  email: '',
+  phone: '',
+  location: 'თბილისი, საქართველო',
+  bio: '',
+};
 
 export const Team: React.FC = () => {
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -13,31 +37,16 @@ export const Team: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [isTodosModalOpen, setIsTodosModalOpen] = useState(false);
-  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
-  const [todos, setTodos] = useState<TodoItem[]>([]);
-  const [loadingTodos, setLoadingTodos] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+  const [formData, setFormData] = useState<UserFormState>(emptyForm);
+  const [submitting, setSubmitting] = useState(false);
 
-  
-  const [formData, setFormData] = useState({
-    name: '',
-    username: '',
-    email: '',
-    phone: '',
-    city: '',
-    company: '',
-    website: ''
-  });
-  const [submittingAdd, setSubmittingAdd] = useState(false);
-
-  
   const [toast, setToast] = useState<{ show: boolean; title: string; body: string; isSuccess: boolean }>({
     show: false,
     title: '',
     body: '',
-    isSuccess: true
+    isSuccess: true,
   });
 
   const showToast = (title: string, body: string, isSuccess = true) => {
@@ -47,17 +56,30 @@ export const Team: React.FC = () => {
     }, 4000);
   };
 
-  
+  const extractAxiosError = (err: unknown): string => {
+    if (axios.isAxiosError(err)) {
+      if (err.response?.data?.errors?.length) {
+        return err.response.data.errors.join(', ');
+      }
+      if (err.response?.data?.message) {
+        return err.response.data.message;
+      }
+      if (err.code === 'ERR_NETWORK') {
+        return `სერვერთან კავშირი ვერ დამყარდა (${API_BASE_URL}). დარწმუნდით, რომ portfolio-backend გაშვებულია (npm start).`;
+      }
+      return err.message;
+    }
+    return 'მოულოდნელი შეცდომა';
+  };
+
   const fetchEmployees = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(API_URL);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: Employee[] = await res.json();
-      setEmployees(data);
-    } catch (err: any) {
-      setError(err.message || 'ვერ მოხერხდა მონაცემების მიღება');
+      const response = await apiClient.get<Employee[]>('/users');
+      setEmployees(response.data);
+    } catch (err) {
+      setError(extractAxiosError(err));
     } finally {
       setLoading(false);
     }
@@ -67,125 +89,116 @@ export const Team: React.FC = () => {
     fetchEmployees();
   }, []);
 
-  
   const filteredEmployees = employees.filter((emp) => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
+    const fullName = `${emp.firstName} ${emp.lastName}`.toLowerCase();
     return (
-      emp.name.toLowerCase().includes(q) ||
-      (emp.username || '').toLowerCase().includes(q) ||
-      emp.email.toLowerCase().includes(q) ||
-      (emp.company?.name || '').toLowerCase().includes(q) ||
-      (emp.address?.city || '').toLowerCase().includes(q)
+      fullName.includes(q) ||
+      (emp.position || '').toLowerCase().includes(q) ||
+      (emp.role || '').toLowerCase().includes(q) ||
+      (emp.email || '').toLowerCase().includes(q) ||
+      (emp.location || '').toLowerCase().includes(q)
     );
   });
 
-  
-  const handleViewTodos = async (emp: Employee) => {
-    setSelectedEmployee(emp);
-    setIsTodosModalOpen(true);
-    setLoadingTodos(true);
-    setTodos([]);
+  const openAddModal = () => {
+    setEditingEmployee(null);
+    setFormData(emptyForm);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (emp: Employee) => {
+    setEditingEmployee(emp);
+    setFormData({
+      firstName: emp.firstName || '',
+      lastName: emp.lastName || '',
+      age: String(emp.age ?? ''),
+      position: emp.position || '',
+      role: emp.role || '',
+      email: emp.email || '',
+      phone: emp.phone || '',
+      location: emp.location || '',
+      bio: emp.bio || '',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.firstName || !formData.lastName || !formData.age || !formData.position) return;
+
+    setSubmitting(true);
+    const payload = {
+      firstName: formData.firstName.trim(),
+      lastName: formData.lastName.trim(),
+      age: Number(formData.age),
+      position: formData.position.trim(),
+      role: formData.role.trim() || formData.position.trim(),
+      email: formData.email.trim(),
+      phone: formData.phone.trim(),
+      location: formData.location.trim() || 'თბილისი, საქართველო',
+      bio: formData.bio.trim(),
+    };
 
     try {
-      const res = await fetch(`https://jsonplaceholder.typicode.com/users/${emp.id}/todos`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: TodoItem[] = await res.json();
-      setTodos(data);
-    } catch (err: any) {
-      showToast('შეცდომა', `დავალებების ჩატვირთვა ვერ მოხერხდა: ${err.message}`, false);
+      if (editingEmployee) {
+        const res = await apiClient.put<ApiResponse<Employee>>(`/users/${editingEmployee._id}`, payload);
+        const updatedUser = res.data.data;
+        setEmployees((prev) => prev.map((u) => (u._id === editingEmployee._id ? updatedUser : u)));
+        showToast(
+          'PUT 200 OK',
+          `მომხმარებელი „${updatedUser.firstName} ${updatedUser.lastName}“ განახლდა MongoDB-ში.`
+        );
+      } else {
+        const res = await apiClient.post<ApiResponse<Employee>>('/users', payload);
+        const createdUser = res.data.data;
+        setEmployees((prev) => [createdUser, ...prev]);
+        showToast(
+          'POST 201 Created!',
+          `მომხმარებელი „${createdUser.firstName} ${createdUser.lastName}“ დაემატა MongoDB-ში.`
+        );
+      }
+      setIsModalOpen(false);
+      setFormData(emptyForm);
+      setEditingEmployee(null);
+    } catch (err) {
+      showToast('შეცდომა', extractAxiosError(err), false);
     } finally {
-      setLoadingTodos(false);
+      setSubmitting(false);
     }
   };
 
-  
-  const handleDelete = async (id: number, name: string) => {
-    if (!window.confirm(`ნამდვილად გსურთ თანამშრომლის „${name}“ წაშლა?`)) {
+  const handleDelete = async (id: string, fullName: string) => {
+    if (!window.confirm(`ნამდვილად გსურთ მომხმარებლის „${fullName}“ წაშლა ბაზიდან?`)) {
       return;
     }
 
     try {
-      const res = await fetch(`https://jsonplaceholder.typicode.com/users/${id}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      setEmployees((prev) => prev.filter((e) => e.id !== id));
-      showToast('DELETE 200 OK', `თანამშრომელი „${name}“ წარმატებით წაიშალა.`);
-    } catch (err: any) {
-      showToast('შეცდომა', `წაშლა ჩაიშალა: ${err.message}`, false);
-    }
-  };
-
-  
-  const handleAddSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name || !formData.email) return;
-
-    setSubmittingAdd(true);
-    const newEmpData: Partial<Employee> = {
-      name: formData.name,
-      username: formData.username || 'user',
-      email: formData.email,
-      phone: formData.phone || '+995 555 12 34 56',
-      website: formData.website || 'example.com',
-      address: {
-        city: formData.city || 'თბილისი',
-        street: 'რუსთაველის გამზ.'
-      },
-      company: {
-        name: formData.company || 'Tech Freelance',
-        catchPhrase: 'Clean Code & High Performance'
-      }
-    };
-
-    try {
-      const res = await fetch(API_URL, {
-        method: 'POST',
-        body: JSON.stringify(newEmpData),
-        headers: { 'Content-type': 'application/json; charset=UTF-8' },
-      });
-
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const created: Employee = await res.json();
-      created.id = Date.now() % 1000 + 11; 
-
-      setEmployees((prev) => [created, ...prev]);
-      setIsAddModalOpen(false);
-      setFormData({
-        name: '',
-        username: '',
-        email: '',
-        phone: '',
-        city: '',
-        company: '',
-        website: ''
-      });
-      showToast('POST 201 Created!', `თანამშრომელი „${created.name}“ წარმატებით დაემატა.`);
-    } catch (err: any) {
-      showToast('შეცდომა', `დამატება ჩაიშალა: ${err.message}`, false);
-    } finally {
-      setSubmittingAdd(false);
+      await apiClient.delete(`/users/${id}`);
+      setEmployees((prev) => prev.filter((e) => e._id !== id));
+      showToast('DELETE 200 OK', `მომხმარებელი „${fullName}“ წაიშალა MongoDB-დან.`);
+    } catch (err) {
+      showToast('წაშლის შეცდომა', extractAxiosError(err), false);
     }
   };
 
   return (
     <section id="team" className="mb-14 sm:mb-20">
       <SectionHeader
-        badgeText="REST API & JSONPlaceholder"
-        badgeIcon="fa-solid fa-cloud-arrow-down"
+        badgeText="Express.js + MongoDB + Axios"
+        badgeIcon="fa-solid fa-database"
         badgeVariant="emerald"
-        title="თანამშრომლები & გუნდი"
-        subtitle="მონაცემები დინამიურად იტვირთება JSONPlaceholder API-დან. ინტეგრირებულია POST, GET /todos და DELETE მეთოდები."
+        title="მომხმარებლები & გუნდი (Backend API)"
+        subtitle="მონაცემები დინამიურად იტვირთება თქვენი Express.js + MongoDB სერვერიდან (http://localhost:5000/api/users) Axios-ის გამოყენებით."
         action={
           <Button
             variant="primary"
             size="md"
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={openAddModal}
             icon="fa-solid fa-user-plus"
           >
-            თანამშრომლის დამატება (POST)
+            მომხმარებლის დამატება (POST)
           </Button>
         }
       />
@@ -199,7 +212,7 @@ export const Team: React.FC = () => {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="მოძებნეთ თანამშრომელი სახელით, კომპანიით ან ქალაქით..."
+            placeholder="მოძებნეთ მომხმარებელი სახელით, პოზიციით ან ქალაქით..."
             className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition shadow-2xs"
           />
         </div>
@@ -207,7 +220,7 @@ export const Team: React.FC = () => {
         <div className="flex items-center justify-between sm:justify-end gap-3 text-xs sm:text-sm">
           <span className="font-bold text-slate-700 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-2xs inline-flex items-center gap-1.5">
             <i className="fa-solid fa-users text-blue-600"></i>
-            <span>სულ: {filteredEmployees.length} თანამშრომელი</span>
+            <span>სულ: {filteredEmployees.length} მომხმარებელი</span>
           </span>
           <Button
             variant="outline"
@@ -249,7 +262,7 @@ export const Team: React.FC = () => {
       {error && !loading && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-3xl p-6 text-center my-6">
           <i className="fa-solid fa-triangle-exclamation text-2xl text-rose-600 mb-2"></i>
-          <h3 className="font-bold text-base mb-1">მონაცემების ჩატვირთვა ვერ მოხერხდა</h3>
+          <h3 className="font-bold text-base mb-1">ბექენდ სერვერთან კავშირი ვერ მოხერხდა</h3>
           <p className="text-xs sm:text-sm text-rose-600 mb-4">{error}</p>
           <Button variant="danger" size="sm" onClick={fetchEmployees} icon="fa-solid fa-rotate-right">
             ხელახლა ცდა
@@ -259,11 +272,12 @@ export const Team: React.FC = () => {
 
       {!loading && !error && filteredEmployees.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-          {filteredEmployees.map((emp) => (
+          {filteredEmployees.map((emp, index) => (
             <EmployeeCard
-              key={emp.id}
+              key={emp._id}
               employee={emp}
-              onViewTodos={handleViewTodos}
+              index={index}
+              onEdit={openEditModal}
               onDelete={handleDelete}
             />
           ))}
@@ -273,59 +287,87 @@ export const Team: React.FC = () => {
       {!loading && !error && filteredEmployees.length === 0 && (
         <div className="bg-white border border-slate-200/80 rounded-3xl p-10 text-center my-6">
           <i className="fa-solid fa-user-slash text-3xl text-slate-300 mb-3"></i>
-          <h3 className="font-bold text-slate-800 text-base mb-1">თანამშრომელი ვერ მოიძებნა</h3>
+          <h3 className="font-bold text-slate-800 text-base mb-1">მომხმარებელი ვერ მოიძებნა</h3>
           <p className="text-xs sm:text-sm text-slate-500">
-            სცადეთ სხვა საძიებო სიტყვა ან გაასუფთავეთ საძიებო ველი.
+            სცადეთ სხვა საძიებო სიტყვა ან დაამატეთ ახალი მომხმარებელი.
           </p>
         </div>
       )}
 
       <Modal
-        isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        title="თანამშრომლის დამატება"
-        subtitle="გაგზავნის POST მოთხოვნას /users ენდფოინთზე"
-        icon="fa-solid fa-user-plus"
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingEmployee ? 'მომხმარებლის რედაქტირება (PUT)' : 'მომხმარებლის დამატება (POST)'}
+        subtitle={
+          editingEmployee
+            ? `PUT /api/users/${editingEmployee._id}`
+            : 'გაგზავნის POST მოთხოვნას Axios-ით /api/users ენდფოინთზე'
+        }
+        icon={editingEmployee ? 'fa-solid fa-pen-to-square' : 'fa-solid fa-user-plus'}
       >
-        <form onSubmit={handleAddSubmit} className="space-y-4 text-xs sm:text-sm">
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">სახელი და გვარი *</label>
-            <input
-              type="text"
-              required
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="მაგ. ნინო ბერიძე"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs sm:text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-slate-700 mb-1">მომხმარებელი (@user) *</label>
+              <label className="block font-bold text-slate-700 mb-1">სახელი *</label>
               <input
                 type="text"
                 required
-                value={formData.username}
-                onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                placeholder="nino.beridze"
+                value={formData.firstName}
+                onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
+                placeholder="მაგ. ნინო"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-1">ელ-ფოსტა *</label>
+              <label className="block font-bold text-slate-700 mb-1">გვარი *</label>
+              <input
+                type="text"
+                required
+                value={formData.lastName}
+                onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
+                placeholder="მაგ. ბერიძე"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">ასაკი *</label>
+              <input
+                type="number"
+                min={0}
+                required
+                value={formData.age}
+                onChange={(e) => setFormData({ ...formData, age: e.target.value })}
+                placeholder="22"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">პოზიცია *</label>
+              <input
+                type="text"
+                required
+                value={formData.position}
+                onChange={(e) => setFormData({ ...formData, position: e.target.value })}
+                placeholder="Developer / Designer"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">ელ-ფოსტა</label>
               <input
                 type="email"
-                required
                 value={formData.email}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 placeholder="nino@example.com"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">ტელეფონი</label>
               <input
@@ -336,25 +378,38 @@ export const Team: React.FC = () => {
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">როლი / სპეციალობა</label>
+              <input
+                type="text"
+                value={formData.role}
+                onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                placeholder="Frontend Developer"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">ქალაქი</label>
               <input
                 type="text"
-                value={formData.city}
-                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                placeholder="თბილისი"
+                value={formData.location}
+                onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                placeholder="თბილისი, საქართველო"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">კომპანია</label>
-            <input
-              type="text"
-              value={formData.company}
-              onChange={(e) => setFormData({ ...formData, company: e.target.value })}
-              placeholder="GeoLab Tech"
+            <label className="block font-bold text-slate-700 mb-1">მოკლე აღწერა</label>
+            <textarea
+              rows={2}
+              value={formData.bio}
+              onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
+              placeholder="მოკლე ბიოგრაფია..."
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -364,7 +419,7 @@ export const Team: React.FC = () => {
               type="button"
               variant="secondary"
               size="sm"
-              onClick={() => setIsAddModalOpen(false)}
+              onClick={() => setIsModalOpen(false)}
             >
               გაუქმება
             </Button>
@@ -372,54 +427,17 @@ export const Team: React.FC = () => {
               type="submit"
               variant="primary"
               size="sm"
-              disabled={submittingAdd}
+              disabled={submitting}
               icon="fa-solid fa-paper-plane"
             >
-              {submittingAdd ? 'იგზავნება...' : 'დამატება (POST)'}
+              {submitting
+                ? 'იგზავნება...'
+                : editingEmployee
+                  ? 'შენახვა (PUT)'
+                  : 'დამატება (POST)'}
             </Button>
           </div>
         </form>
-      </Modal>
-
-      <Modal
-        isOpen={isTodosModalOpen}
-        onClose={() => setIsTodosModalOpen(false)}
-        title={selectedEmployee ? `${selectedEmployee.name} — დავალებები` : 'დავალებები'}
-        subtitle={selectedEmployee ? `GET /users/${selectedEmployee.id}/todos` : ''}
-        icon="fa-solid fa-list-check"
-      >
-        {loadingTodos ? (
-          <div className="py-8 text-center text-slate-500">
-            <i className="fa-solid fa-spinner fa-spin text-2xl text-blue-600 mb-2"></i>
-            <p className="text-xs">დავალებები იტვირთება სერვერიდან...</p>
-          </div>
-        ) : (
-          <div className="space-y-2 pr-1">
-            {todos.length === 0 ? (
-              <p className="text-center text-slate-500 text-xs py-4">დავალებები არ არის.</p>
-            ) : (
-              todos.map((t) => (
-                <div
-                  key={t.id}
-                  className={`p-3 rounded-xl border flex items-start gap-2.5 text-xs sm:text-sm ${
-                    t.completed
-                      ? 'bg-emerald-50/50 border-emerald-200/70 text-emerald-900'
-                      : 'bg-slate-50 border-slate-200 text-slate-800'
-                  }`}
-                >
-                  <i
-                    className={`fa-solid ${
-                      t.completed ? 'fa-circle-check text-emerald-600' : 'fa-circle text-slate-300'
-                    } text-sm mt-0.5`}
-                  ></i>
-                  <span className={t.completed ? 'line-through text-slate-500 flex-1' : 'flex-1 font-medium'}>
-                    {t.title}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        )}
       </Modal>
 
       {toast.show && (

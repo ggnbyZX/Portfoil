@@ -5,21 +5,19 @@ import { Button } from '../common/Button';
 
 export interface EmployeeCardProps {
   employee: Employee;
-  onViewTodos: (employee: Employee) => void;
-  onDelete: (id: number, name: string) => void;
+  index: number;
+  onEdit: (employee: Employee) => void;
+  onDelete: (id: string, fullName: string) => void;
 }
 
 export const EmployeeCard: React.FC<EmployeeCardProps> = ({
   employee,
-  onViewTodos,
+  index,
+  onEdit,
   onDelete,
 }) => {
-  const initials = employee.name
-    .split(' ')
-    .map((n) => n[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  const fullName = `${employee.firstName} ${employee.lastName}`.trim();
+  const initials = `${employee.firstName?.[0] || ''}${employee.lastName?.[0] || ''}`.toUpperCase() || 'U';
 
   const gradients = [
     'from-blue-600 to-indigo-600',
@@ -29,7 +27,7 @@ export const EmployeeCard: React.FC<EmployeeCardProps> = ({
     'from-cyan-600 to-blue-600',
     'from-rose-500 to-red-600',
   ];
-  const grad = gradients[(employee.id || 0) % gradients.length];
+  const grad = gradients[index % gradients.length];
 
   return (
     <Card hoverable className="flex flex-col justify-between group">
@@ -43,56 +41,66 @@ export const EmployeeCard: React.FC<EmployeeCardProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-sm sm:text-base leading-snug group-hover:text-blue-600 transition">
-                {employee.name}
+                {fullName}
               </h3>
-              <p className="text-xs text-slate-500 font-medium">@{employee.username || 'user'}</p>
+              <p className="text-xs text-blue-600 font-semibold">
+                {employee.position} {employee.age ? `• ${employee.age} წ.` : ''}
+              </p>
             </div>
           </div>
-          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0">
-            #{employee.id}
+          <span
+            className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0"
+            title={`MongoDB ID: ${employee._id}`}
+          >
+            #{index + 1}
           </span>
         </div>
 
-        {employee.company?.catchPhrase && (
-          <div className="mb-4 bg-blue-50/60 border-l-2 border-blue-500 px-3 py-1.5 rounded-r-xl text-[11px] text-blue-900 italic">
-            „{employee.company.catchPhrase}“
+        {employee.bio && (
+          <div className="mb-4 bg-blue-50/60 border-l-2 border-blue-500 px-3 py-1.5 rounded-r-xl text-[11px] text-blue-900 italic line-clamp-2">
+            „{employee.bio}“
           </div>
         )}
 
         <ul className="space-y-2 text-xs text-slate-600 mb-5">
-          <li className="flex items-center gap-2.5">
-            <i className="fa-solid fa-building text-slate-400 w-4 text-center"></i>
-            <span className="font-semibold text-slate-800">{employee.company?.name || 'კომპანია მითითებული არაა'}</span>
-          </li>
-          <li className="flex items-center gap-2.5">
-            <i className="fa-solid fa-envelope text-blue-500 w-4 text-center"></i>
-            <a href={`mailto:${employee.email}`} className="hover:text-blue-600 transition truncate">
-              {employee.email}
-            </a>
-          </li>
-          <li className="flex items-center gap-2.5">
-            <i className="fa-solid fa-phone text-emerald-500 w-4 text-center"></i>
-            <a href={`tel:${employee.phone}`} className="hover:text-emerald-600 transition">
-              {employee.phone}
-            </a>
-          </li>
-          <li className="flex items-center gap-2.5">
-            <i className="fa-solid fa-location-dot text-rose-500 w-4 text-center"></i>
-            <span className="truncate">
-              {employee.address?.city}
-              {employee.address?.street ? `, ${employee.address.street}` : ''}
-            </span>
-          </li>
-          {employee.website && (
+          {employee.role && (
             <li className="flex items-center gap-2.5">
-              <i className="fa-solid fa-globe text-indigo-500 w-4 text-center"></i>
+              <i className="fa-solid fa-briefcase text-slate-400 w-4 text-center"></i>
+              <span className="font-semibold text-slate-800 truncate">{employee.role}</span>
+            </li>
+          )}
+          {employee.email && (
+            <li className="flex items-center gap-2.5">
+              <i className="fa-solid fa-envelope text-blue-500 w-4 text-center"></i>
+              <a href={`mailto:${employee.email}`} className="hover:text-blue-600 transition truncate">
+                {employee.email}
+              </a>
+            </li>
+          )}
+          {employee.phone && (
+            <li className="flex items-center gap-2.5">
+              <i className="fa-solid fa-phone text-emerald-500 w-4 text-center"></i>
+              <a href={`tel:${employee.phone}`} className="hover:text-emerald-600 transition">
+                {employee.phone}
+              </a>
+            </li>
+          )}
+          {employee.location && (
+            <li className="flex items-center gap-2.5">
+              <i className="fa-solid fa-location-dot text-rose-500 w-4 text-center"></i>
+              <span className="truncate">{employee.location}</span>
+            </li>
+          )}
+          {employee.githubUrl && (
+            <li className="flex items-center gap-2.5">
+              <i className="fa-brands fa-github text-slate-700 w-4 text-center"></i>
               <a
-                href={`http://${employee.website}`}
+                href={employee.githubUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="hover:text-indigo-600 transition truncate"
               >
-                {employee.website}
+                {employee.githubUrl.replace(/^https?:\/\//, '')}
               </a>
             </li>
           )}
@@ -103,18 +111,18 @@ export const EmployeeCard: React.FC<EmployeeCardProps> = ({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => onViewTodos(employee)}
-          icon="fa-solid fa-list-check"
+          onClick={() => onEdit(employee)}
+          icon="fa-solid fa-pen-to-square"
           className="flex-1 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-700"
         >
-          დავალებები
+          რედაქტირება (PUT)
         </Button>
         <Button
           variant="danger"
           size="sm"
-          onClick={() => onDelete(employee.id, employee.name)}
+          onClick={() => onDelete(employee._id, fullName)}
           icon="fa-solid fa-trash-can"
-          title="თანამშრომლის წაშლა (DELETE)"
+          title="მომხმარებლის წაშლა (DELETE)"
         >
           {''}
         </Button>

@@ -67,27 +67,23 @@ export interface FeatureItem {
 }
 
 export interface Employee {
-  id: number;
-  name: string;
-  username: string;
-  email: string;
-  phone: string;
-  website?: string;
-  address?: {
-    city: string;
-    street?: string;
-    suite?: string;
-  };
-  company?: {
-    name: string;
-    catchPhrase?: string;
-    bs?: string;
-  };
+  _id: string;
+  firstName: string;
+  lastName: string;
+  age: number;
+  position: string;
+  role?: string;
+  email?: string;
+  phone?: string;
+  location?: string;
+  bio?: string;
+  githubUrl?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
-export interface TodoItem {
-  userId: number;
-  id: number;
-  title: string;
-  completed: boolean;
+export interface ApiResponse<T> {
+  success: boolean;
+  message?: string;
+  data: T;
 }

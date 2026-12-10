@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { apiClient } from '../../api/axiosClient';
 import { projectsData } from '../../data/portfolioData';
 import { Project } from '../../types/portfolio';
 import { SectionHeader } from '../common/SectionHeader';
@@ -6,13 +7,68 @@ import { ProjectCard } from '../ui/ProjectCard';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 
+interface BackendProject {
+  _id: string;
+  title: string;
+  description: string;
+  category?: string;
+  technologies?: string;
+  githubUrl?: string;
+  liveDemoUrl?: string | null;
+}
+
+const DEFAULT_IMAGES = [
+  'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=700&q=80',
+  'https://images.unsplash.com/photo-1499750310107-5fef28a66643?auto=format&fit=crop&w=700&q=80',
+  'https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?auto=format&fit=crop&w=700&q=80',
+  'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=700&q=80',
+];
+
+function mapCategory(cat?: string): Project['category'] {
+  if (cat === 'frontend' || cat === 'fullstack' || cat === 'mobile' || cat === 'tools') {
+    return cat;
+  }
+  if (cat === 'webapp' || cat === 'react') return 'frontend';
+  return 'tools';
+}
+
 export const Projects: React.FC = () => {
+  const [projects, setProjects] = useState<Project[]>(projectsData);
   const [activeCategory, setActiveCategory] = useState<'all' | 'frontend' | 'tools'>('all');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
 
-  const filteredProjects = activeCategory === 'all'
-    ? projectsData
-    : projectsData.filter((p) => p.category === activeCategory);
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get<BackendProject[]>('/projects')
+      .then((res) => {
+        if (!active || !Array.isArray(res.data) || res.data.length === 0) return;
+        const mapped: Project[] = res.data.map((item, idx) => ({
+          id: item._id,
+          title: item.title,
+          description: item.description,
+          category: mapCategory(item.category),
+          tags: item.technologies
+            ? item.technologies.split(',').map((t) => t.trim()).filter(Boolean)
+            : ['Express.js', 'MongoDB'],
+          image: DEFAULT_IMAGES[idx % DEFAULT_IMAGES.length],
+          liveUrl: item.liveDemoUrl || undefined,
+          githubUrl: item.githubUrl || undefined,
+          featured: idx < 2,
+        }));
+        setProjects(mapped);
+      })
+      .catch(() => {
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredProjects =
+    activeCategory === 'all'
+      ? projects
+      : projects.filter((p) => p.category === activeCategory);
 
   return (
     <section id="projects" className="mb-14 sm:mb-20">
@@ -52,7 +108,7 @@ export const Projects: React.FC = () => {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Tools & Widgets
+              Tools & Backend
             </button>
           </div>
         }
