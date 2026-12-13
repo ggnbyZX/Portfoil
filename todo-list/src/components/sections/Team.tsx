@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { apiClient, API_BASE_URL } from '../../api/axiosClient';
+import { useAuth } from '../../context/AuthContext';
 import { ApiResponse, Employee } from '../../types/portfolio';
 import { SectionHeader } from '../common/SectionHeader';
 import { EmployeeCard } from '../ui/EmployeeCard';
@@ -35,7 +37,11 @@ export const Team: React.FC = () => {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
@@ -72,22 +78,28 @@ export const Team: React.FC = () => {
     return 'მოულოდნელი შეცდომა';
   };
 
-  const fetchEmployees = async () => {
+  const fetchEmployees = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setAuthRequired(false);
     try {
       const response = await apiClient.get<Employee[]>('/users');
       setEmployees(response.data);
     } catch (err) {
-      setError(extractAxiosError(err));
+      if (axios.isAxiosError(err) && err.response?.status === 401) {
+        setEmployees([]);
+        setAuthRequired(true);
+      } else {
+        setError(extractAxiosError(err));
+      }
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchEmployees();
-  }, []);
+  }, [fetchEmployees, isAuthenticated]);
 
   const filteredEmployees = employees.filter((emp) => {
     const q = searchQuery.toLowerCase().trim();
@@ -192,14 +204,25 @@ export const Team: React.FC = () => {
         title="მომხმარებლები & გუნდი (Backend API)"
         subtitle="მონაცემები დინამიურად იტვირთება თქვენი Express.js + MongoDB სერვერიდან (http://localhost:5000/api/users) Axios-ის გამოყენებით."
         action={
-          <Button
-            variant="primary"
-            size="md"
-            onClick={openAddModal}
-            icon="fa-solid fa-user-plus"
-          >
-            მომხმარებლის დამატება (POST)
-          </Button>
+          isAuthenticated ? (
+            <Button
+              variant="primary"
+              size="md"
+              onClick={openAddModal}
+              icon="fa-solid fa-user-plus"
+            >
+              მომხმარებლის დამატება (POST)
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => navigate('/auth')}
+              icon="fa-solid fa-right-to-bracket"
+            >
+              შესვლა / რეგისტრაცია
+            </Button>
+          )
         }
       />
 
@@ -259,7 +282,29 @@ export const Team: React.FC = () => {
         </div>
       )}
 
-      {error && !loading && (
+      {authRequired && !loading && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-3xl p-8 text-center my-6">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl mb-3">
+            <i className="fa-solid fa-lock"></i>
+          </div>
+          <h3 className="font-bold text-base sm:text-lg mb-1">
+            მომხმარებლების სია დაცულია (საჭიროა JWT ავტორიზაცია)
+          </h3>
+          <p className="text-xs sm:text-sm text-amber-800 max-w-lg mx-auto mb-5">
+            სერვერმა დააბრუნა <strong>401 Unauthorized</strong>. მონაცემების სანახავად და სამართავად გაიარეთ რეგისტრაცია ან შედით არსებული ანგარიშით.
+          </p>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => navigate('/auth')}
+            icon="fa-solid fa-right-to-bracket"
+          >
+            შესვლა ან რეგისტრაცია
+          </Button>
+        </div>
+      )}
+
+      {error && !authRequired && !loading && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-3xl p-6 text-center my-6">
           <i className="fa-solid fa-triangle-exclamation text-2xl text-rose-600 mb-2"></i>
           <h3 className="font-bold text-base mb-1">ბექენდ სერვერთან კავშირი ვერ მოხერხდა</h3>
@@ -270,7 +315,7 @@ export const Team: React.FC = () => {
         </div>
       )}
 
-      {!loading && !error && filteredEmployees.length > 0 && (
+      {!loading && !error && !authRequired && filteredEmployees.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
           {filteredEmployees.map((emp, index) => (
             <EmployeeCard
@@ -284,7 +329,7 @@ export const Team: React.FC = () => {
         </div>
       )}
 
-      {!loading && !error && filteredEmployees.length === 0 && (
+      {!loading && !error && !authRequired && filteredEmployees.length === 0 && (
         <div className="bg-white border border-slate-200/80 rounded-3xl p-10 text-center my-6">
           <i className="fa-solid fa-user-slash text-3xl text-slate-300 mb-3"></i>
           <h3 className="font-bold text-slate-800 text-base mb-1">მომხმარებელი ვერ მოიძებნა</h3>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient } from '../../api/axiosClient';
+import { useAuth } from '../../context/AuthContext';
 import { projectsData } from '../../data/portfolioData';
 import { Project } from '../../types/portfolio';
 import { SectionHeader } from '../common/SectionHeader';
@@ -36,6 +37,7 @@ export const Projects: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>(projectsData);
   const [activeCategory, setActiveCategory] = useState<'all' | 'frontend' | 'tools'>('all');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const { isAuthenticated } = useAuth();
 
   useEffect(() => {
     let active = true;
@@ -59,11 +61,12 @@ export const Projects: React.FC = () => {
         setProjects(mapped);
       })
       .catch(() => {
+        if (active) setProjects(projectsData);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   const filteredProjects =
     activeCategory === 'all'
